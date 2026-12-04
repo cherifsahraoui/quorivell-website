@@ -31,7 +31,7 @@ import SiteLayout from '../layouts/SiteLayout.astro';
         <span class="section-label">From</span>
         <p data-field="senderName"></p>
         <span class="section-label">Recorded</span>
-        <p data-field="createdAt"></p>
+        <p data-field="recordedOn"></p>
         <span class="section-label">Fingerprint</span>
         <p><code data-field="fingerprint"></code></p>
       </aside>
@@ -117,7 +117,7 @@ import SiteLayout from '../layouts/SiteLayout.astro';
     quote: string | null;
     senderName: string;
     fingerprint: string;
-    createdAt: string | null;
+    recordedOn: string;
     status: 'open' | 'confirmed' | 'disputed';
     answeredAt: string | null;
     comment: string | null;
@@ -157,7 +157,8 @@ import SiteLayout from '../layouts/SiteLayout.astro';
   function show(view: View) {
     $('receipt-loading').hidden = true;
     setField('senderName', view.senderName);
-    setField('createdAt', day(view.createdAt));
+    // The item's own record day (UTC), the day the fingerprint hashes.
+    setField('recordedOn', day(`${view.recordedOn}T12:00:00Z`));
     setField('fingerprint', view.fingerprint);
     setField('kindLabel', view.kindLabel);
     setField('statement', view.statement);
