@@ -1,0 +1,215 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+---
+
+<SiteLayout
+  title="Decision receipt | Quorivell"
+  description="Someone sent you a decision or commitment they recorded. Confirm it or say it is not right."
+  noindex
+>
+  <section class="document shell receipt">
+    <div class="eyebrow">Decision receipt</div>
+    <h1>Is this<br /><em>right?</em></h1>
+    <p class="lede">
+      Someone recorded this decision or commitment in Quorivell and sent it to you. Confirm it, or say it is not right. You do not need an account.
+    </p>
+
+    <p id="receipt-loading" role="status">Loading the receipt...</p>
+
+    <div id="receipt-missing" class="receipt-note" hidden>
+      <h2>This receipt is not available</h2>
+      <p>The link may be incomplete, the receipt may have expired (after 30 days) or the sender withdrew it. Ask the sender for a new link.</p>
+    </div>
+
+    <div id="receipt-error" class="receipt-note" hidden>
+      <h2>Something went wrong</h2>
+      <p>The receipt could not be loaded right now. Please try again later.</p>
+    </div>
+
+    <div id="receipt-card" class="policy-grid" hidden>
+      <aside>
+        <span class="section-label">From</span>
+        <p data-field="senderName"></p>
+        <span class="section-label">Recorded</span>
+        <p data-field="createdAt"></p>
+        <span class="section-label">Fingerprint</span>
+        <p><code data-field="fingerprint"></code></p>
+      </aside>
+      <article>
+        <span class="section-label" data-field="kindLabel"></span>
+        <h2 data-field="statement" dir="auto"></h2>
+        <p data-row="owner">Owner: <span data-field="owner" dir="auto"></span></p>
+        <p data-row="dueDate">Due: <span data-field="dueDate"></span></p>
+        <blockquote data-row="quote"><p data-field="quote" dir="auto"></p></blockquote>
+
+        <div id="receipt-answered" class="receipt-note" hidden role="status">
+          <h2 data-field="answerTitle"></h2>
+          <p data-field="answerDetail"></p>
+        </div>
+
+        <form id="receipt-form" hidden>
+          <label for="receipt-comment">Comment (optional, up to 280 characters)</label>
+          <textarea id="receipt-comment" name="comment" maxlength="280" rows="3" dir="auto"></textarea>
+          <div class="hero-actions">
+            <button class="button button-dark" type="submit" value="confirmed">Confirm</button>
+            <button class="button" type="submit" value="disputed">This is not right</button>
+          </div>
+          <p id="receipt-form-error" class="receipt-error" role="alert" hidden>Your answer could not be sent. Please try again.</p>
+        </form>
+        <p class="updated">The receipt is deleted 30 days after it was sent. Your answer and comment are shown only to the sender. This page has no tracking.</p>
+      </article>
+    </div>
+  </section>
+</SiteLayout>
+
+<style>
+  /* .policy-grid sets display: grid, which would beat the hidden attribute. */
+  .receipt [hidden] {
+    display: none !important;
+  }
+
+  .receipt blockquote {
+    margin: 0 0 34px;
+    border-left: 3px solid var(--coral);
+    padding-left: 16px;
+  }
+
+  .receipt form {
+    display: grid;
+    gap: 12px;
+    margin: 0 0 34px;
+  }
+
+  .receipt textarea {
+    font: inherit;
+    padding: 10px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+  }
+
+  .receipt button {
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .receipt button:focus-visible,
+  .receipt textarea:focus-visible {
+    outline: 3px solid var(--coral);
+    outline-offset: 2px;
+  }
+
+  .receipt-error {
+    color: var(--coral);
+  }
+</style>
+
+<script>
+  // Calls the receipt callables with the plain Firebase callable protocol
+  // (POST {data} -> {result} | {error}); no Firebase SDK on the site.
+  const FUNCTIONS_BASE = 'https://us-central1-quorivell.cloudfunctions.net';
+
+  type View = {
+    statement: string;
+    kindLabel: string;
+    owner: string | null;
+    dueDate: string | null;
+    quote: string | null;
+    senderName: string;
+    fingerprint: string;
+    createdAt: string | null;
+    status: 'open' | 'confirmed' | 'disputed';
+    answeredAt: string | null;
+    comment: string | null;
+  };
+
+  class CallError extends Error {
+    constructor(readonly status: string) {
+      super(status);
+    }
+  }
+
+  async function call(name: string, data: Record<string, unknown>): Promise<View> {
+    const response = await fetch(`${FUNCTIONS_BASE}/${name}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data }),
+      referrerPolicy: 'no-referrer',
+    });
+    const body = await response.json().catch(() => ({}));
+    if (body && body.error) throw new CallError(String(body.error.status || 'INTERNAL'));
+    if (!response.ok || !body || !body.result) throw new CallError('INTERNAL');
+    return body.result as View;
+  }
+
+  const $ = (id: string) => document.getElementById(id) as HTMLElement;
+  const day = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+
+  function setField(name: string, value: string | null) {
+    for (const el of document.querySelectorAll<HTMLElement>(`[data-field="${name}"]`)) {
+      el.textContent = value ?? '';
+    }
+    const row = document.querySelector<HTMLElement>(`[data-row="${name}"]`);
+    if (row) row.hidden = !value;
+  }
+
+  function show(view: View) {
+    $('receipt-loading').hidden = true;
+    setField('senderName', view.senderName);
+    setField('createdAt', day(view.createdAt));
+    setField('fingerprint', view.fingerprint);
+    setField('kindLabel', view.kindLabel);
+    setField('statement', view.statement);
+    setField('owner', view.owner);
+    setField('dueDate', view.dueDate);
+    setField('quote', view.quote);
+    $('receipt-card').hidden = false;
+    const answered = view.status !== 'open';
+    $('receipt-form').hidden = answered;
+    $('receipt-answered').hidden = !answered;
+    if (answered) {
+      setField('answerTitle', view.status === 'confirmed' ? 'Confirmed' : 'Marked as not right');
+      const when = day(view.answeredAt);
+      setField('answerDetail', view.comment ? `${when}: "${view.comment}"` : `Answered ${when}. The sender can see this.`);
+    }
+  }
+
+  function fail(error: unknown) {
+    $('receipt-loading').hidden = true;
+    const missing = error instanceof CallError && (error.status === 'NOT_FOUND' || error.status === 'INVALID_ARGUMENT');
+    $(missing ? 'receipt-missing' : 'receipt-error').hidden = false;
+  }
+
+  // Link: /receipt#{receiptId}.{token}. The fragment never reaches a server log.
+  const [receiptId, token] = window.location.hash.slice(1).split('.');
+  if (!receiptId || !token) {
+    fail(new CallError('NOT_FOUND'));
+  } else {
+    call('openReceipt', { receiptId, token }).then(show, fail);
+  }
+
+  const form = $('receipt-form') as HTMLFormElement;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
+    const answer = submitter?.value;
+    if (answer !== 'confirmed' && answer !== 'disputed') return;
+    const buttons = form.querySelectorAll('button');
+    buttons.forEach((b) => (b.disabled = true));
+    $('receipt-form-error').hidden = true;
+    const comment = ($('receipt-comment') as HTMLTextAreaElement).value.trim();
+    try {
+      show(await call('answerReceipt', { receiptId, token, answer, ...(comment ? { comment } : {}) }));
+    } catch (error) {
+      if (error instanceof CallError && error.status === 'FAILED_PRECONDITION') {
+        // Already answered elsewhere: reload the current state.
+        call('openReceipt', { receiptId, token }).then(show, fail);
+      } else {
+        $('receipt-form-error').hidden = false;
+      }
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  });
+</script>
